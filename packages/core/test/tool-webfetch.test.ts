@@ -219,6 +219,27 @@ describe("WebFetchTool helpers", () => {
     )
   })
 
+  test("keeps version numbers, flags and dashes in prose as written", () => {
+    expect(
+      WebFetchTool.convertHTMLToMarkdown(
+        "<h2>1. Setup</h2><p>3.12 on 127.0.0.1, pass -v or +1 in #general - since 2024. Done</p><ul><li><code>-q</code> - quiet</li><li>2.0 released</li></ul>",
+      ),
+    ).toBe(
+      "## 1. Setup\n\n3.12 on 127.0.0.1, pass -v or +1 in #general - since 2024. Done\n\n- `-q` - quiet\n\n- 2.0 released",
+    )
+  })
+
+  test.each([
+    ["<p>a<br>- b</p>", "a  \n\\- b"],
+    ["<ul><li>1. a</li></ul>", "- 1\\. a"],
+    ["<blockquote><b></b>+ a</blockquote>", "> \\+ a"],
+    ["<i>1. a<p>b</p></i>", "1\\. a\n\nb"],
+    ["<h2>Learn C #</h2>", "## Learn C \\#"],
+    ["<table><tr><td>a</td><td>b</td></tr><tr><td>- c</td></tr></table>", "a | b\n\n\\- c"],
+  ])("escapes a marker that Markdown would read as structure in %s", (html, markdown) => {
+    expect(WebFetchTool.convertHTMLToMarkdown(html)).toBe(markdown)
+  })
+
   test("preserves code whitespace and quotes every line of multiline blocks", () => {
     const html = `<blockquote><pre>line  \n\n\nnext</pre><table><tr><td>a|b</td><td>c</td></tr></table></blockquote>`
     expect(WebFetchTool.convertHTMLToMarkdown(html)).toBe(

@@ -59,6 +59,8 @@ export function convertHTMLToMarkdown(html: string) {
   let last = ""
   let quoteDepth = 0
   let needsQuotePrefix = false
+  // Nothing but emphasis markers, which may yet be dropped, has been written since the line, list item or cell began.
+  let opensLine = true
   let blockCount = 0
   let depth = 0
   let stopped = false
@@ -102,11 +104,13 @@ export function convertHTMLToMarkdown(html: string) {
     const before = output.length
     append(value)
     if (output.length > before) output[output.length - 1] = { raw: output[output.length - 1] as string }
+    opensLine = false
   }
   const take = (start: number) => {
     const chunks = output.splice(start)
     const value = chunks.map((chunk) => (typeof chunk === "string" ? chunk : chunk.raw)).join("")
     outputBytes -= Buffer.byteLength(value, "utf8")
+    opensLine = true
     return value
   }
   const quotePrefix = () => "> ".repeat(Math.min(8, quoteDepth))
@@ -141,6 +145,7 @@ export function convertHTMLToMarkdown(html: string) {
       linkOpen = true
     }
     append(value, content)
+    opensLine = false
   }
   const block = () => {
     if (activeLink && linkOpen) {
@@ -150,6 +155,7 @@ export function convertHTMLToMarkdown(html: string) {
     pendingSpace = false
     append("\n\n")
     blockCount++
+    opensLine = true
     needsQuotePrefix = quoteDepth > 0
     pendingIndent = activeItem?.indent ?? ""
   }
@@ -171,15 +177,11 @@ export function convertHTMLToMarkdown(html: string) {
         pendingSpace = true
         continue
       }
-      inline(
-        part
-          .replace(/([\\`*_[\]<>|])/g, "\\$1")
-          .replace(/~/g, "\\~")
-          .replace(/^([#+-])/, "\\$1")
-          .replace(/^(\d+)\./, "$1\\."),
-        true,
-        true,
-      )
+      const escaped = part.replace(/([\\`*_[\]<>|])/g, "\\$1").replace(/~/g, "\\~")
+      // Only a whole word can be a marker, so `3.12` and `-v` stay as written. `#` also ends a heading, so it is
+      // escaped anywhere; the others only mean something where they open a line.
+      const marker = /^#+$/.test(part) || (opensLine && /^(?:\d+\.|\+|-+)$/.test(part))
+      inline(marker ? escaped.replace(/^\d*/, "$&\\") : escaped, true, true)
     }
   }
   const destination = (value: string) => value.replace(/([\\()])/g, "\\$1").replace(/[\t\n\r ]+/g, "%20")
@@ -321,6 +323,7 @@ export function convertHTMLToMarkdown(html: string) {
       if (name === "br") {
         pendingSpace = false
         inline("  \n")
+        opensLine = true
         needsQuotePrefix = quoteDepth > 0
         return
       }
@@ -332,7 +335,9 @@ export function convertHTMLToMarkdown(html: string) {
       }
       const marker = inlineMarker(name)
       if (marker) {
+        const opening = opensLine
         inline(marker, true)
+        opensLine = opening
         frame.marker = { index: output.length - 1, block: blockCount, previous: activeMarker }
         activeMarker = frame.marker
         return
@@ -410,6 +415,7 @@ export function convertHTMLToMarkdown(html: string) {
         activeItem = frame.item
         pendingIndent = ""
         inline(prefix)
+        opensLine = true
         return
       }
       if (name === "table") {
